@@ -15,7 +15,10 @@ Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.co
 - Verschlüsselte Speicherung der IP-Adresse, Seriennummer und des LAN Access Codes mit Android Keystore (AES-GCM), kein Backup.
 - Kamera nur bei sichtbarer App. MQTT bleibt mit aktivierter Hintergrundüberwachung verbunden; sonst wird es beim Verlassen beendet (Socket-Zeitlimits können die Beendigung verzögern).
 
-<img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/f5deb882-f82b-42b5-8590-aa0af8f99978" />  <img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/8815e401-d835-494c-844a-9b2b89a474d1" />
+
+<img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/edbf0af4-3c41-45c4-9104-9fe2316a86f9" />   <img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/25e36549-312d-41b3-ad75-89a40c758215" />
+
+
 
 
 
