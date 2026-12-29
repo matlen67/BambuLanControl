@@ -1,8 +1,14 @@
 package de.matlen.bambulancontrol
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
@@ -46,6 +52,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -84,10 +91,74 @@ private fun LanApp() {
     var cameraEnabled by remember { mutableStateOf(true) }
     var fullscreen by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(if (initial.isFailure) "Gespeicherte Einstellungen nicht lesbar. Bitte neu eingeben." else "") }
-    val session = remember(config) { config?.let { PrinterSession(context, it) } }
+    val sharedSession by PrinterRuntime.session.collectAsState()
+    val session = if (PrinterRuntime.matches(config)) sharedSession else null
+    val monitoring by PrinterRuntime.background.collectAsState()
+    var monitorStarting by remember { mutableStateOf(false) }
+    var monitorMessage by remember { mutableStateOf("") }
 
-    LaunchedEffect(session, owner) {
-        session?.let { s -> owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { s.monitor() } }
+    fun startMonitor() {
+        if (config == null) return
+        monitorMessage = ""
+        if (!PrintMonitorService.canNotify(context)) {
+            monitorMessage = "Benachrichtigungen in den Android-Einstellungen erlauben."
+            return
+        }
+        runCatching { PrintMonitorService.start(context) }
+            .onSuccess { monitorStarting = true }
+            .onFailure { monitorMessage = "Hintergrundüberwachung konnte nicht gestartet werden." }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startMonitor()
+        else monitorMessage = "Benachrichtigungen wurden nicht erlaubt. Überwachung nicht gestartet."
+    }
+    fun toggleMonitor(enabled: Boolean) {
+        if (!enabled) {
+            monitorStarting = false
+            monitorMessage = ""
+            PrintMonitorService.stop(context)
+        } else if (PrintMonitorService.canNotify(context)) {
+            startMonitor()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else monitorMessage = "Benachrichtigungen in den Android-Einstellungen erlauben."
+    }
+
+    fun openNotificationSettings() {
+        val intent = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
+    LaunchedEffect(monitorStarting, monitoring) {
+        if (monitoring) { monitorStarting = false; monitorMessage = "" }
+        else if (monitorStarting) {
+            delay(5_000)
+            if (!PrinterRuntime.background.value) {
+                monitorStarting = false
+                monitorMessage = "Überwachung konnte nicht gestartet werden. Berechtigung prüfen."
+            }
+        }
+    }
+
+    LaunchedEffect(config) {
+        PrinterRuntime.configure(context, config)
+        if (config == null) PrintMonitorService.stop(context)
+    }
+    LaunchedEffect(owner, config) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            PrinterRuntime.visibleStarted()
+            try {
+                // A previously enabled service may be restarted when the user visibly opens the app.
+                if (config != null && MonitorPreferences.enabled(context) && !PrinterRuntime.background.value)
+                    startMonitor()
+                awaitCancellation()
+            } finally {
+                PrinterRuntime.visibleStopped()
+            }
+        }
     }
     LaunchedEffect(session, owner, cameraEnabled, settings) {
         if (cameraEnabled && !settings) session?.let { s ->
@@ -121,7 +192,9 @@ private fun LanApp() {
         }
     ) { inset ->
         Column(Modifier.fillMaxSize().padding(inset).padding(horizontal = 16.dp)) {
-            if (settings) Settings(config, error, onCancel = if (config != null) ({ settings = false }) else null,
+            if (settings) Settings(config, error, monitoring || monitorStarting, monitorMessage,
+                ::toggleMonitor, ::openNotificationSettings,
+                onCancel = if (config != null) ({ settings = false }) else null,
                 onSave = { next ->
                     runCatching { store.save(next) }.onSuccess {
                         config = next; error = ""; settings = false
@@ -129,11 +202,14 @@ private fun LanApp() {
                 },
                 onClear = {
                     runCatching { store.clear() }.onSuccess {
+                        PrintMonitorService.stop(context)
+                        monitorStarting = false; monitorMessage = ""
                         config = null; error = ""; fullscreen = false
                     }.onFailure { error = "Einstellungen konnten nicht gelöscht werden." }
                 })
             else Dashboard(config!!, telemetry, camera, cameraEnabled, { cameraEnabled = it },
-                { fullscreen = true }, command, { action, expected ->
+                { fullscreen = true }, command, monitoring || monitorStarting, monitorMessage,
+                ::toggleMonitor, ::openNotificationSettings, { action, expected ->
                     session?.let { current -> scope.launch { current.send(action, expected) } }
                 })
         }
@@ -157,7 +233,9 @@ private fun LanApp() {
 }
 
 @Composable
-private fun Settings(config: PrinterConfig?, storageError: String, onCancel: (() -> Unit)?,
+private fun Settings(config: PrinterConfig?, storageError: String, monitoring: Boolean,
+                     monitorMessage: String, toggleMonitor: (Boolean) -> Unit, openNotificationSettings: () -> Unit,
+                     onCancel: (() -> Unit)?,
                      onSave: (PrinterConfig) -> Unit, onClear: () -> Unit) {
     var ip by remember(config) { mutableStateOf(config?.ip.orEmpty()) }
     var serial by remember(config) { mutableStateOf(config?.serial.orEmpty()) }
@@ -188,6 +266,19 @@ private fun Settings(config: PrinterConfig?, storageError: String, onCancel: (()
         if (config != null || storageError.isNotBlank()) TextButton(onClick = { confirmClear = true }) {
             Text("Gespeicherte Verbindung löschen", color = ErrorColor)
         }
+        if (config != null) PanelCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Benachrichtigungen", fontWeight = FontWeight.SemiBold)
+                    Text("Druck fertig und Druckerfehler", color = Muted, fontSize = 12.sp)
+                }
+                Switch(checked = monitoring, onCheckedChange = toggleMonitor)
+            }
+            Text("Die lokale MQTT-Verbindung bleibt bei geschlossenem Bildschirm aktiv. Kamera nur im Vordergrund.",
+                color = Muted, fontSize = 12.sp)
+            if (monitorMessage.isNotBlank()) Text(monitorMessage, color = Warn, fontSize = 12.sp)
+            TextButton(onClick = openNotificationSettings) { Text("Android-Benachrichtigungen") }
+        }
         Text("Die Zugangsdaten bleiben verschlüsselt auf diesem Gerät. Es wird keine Cloud-Verbindung hergestellt.", color = Muted, fontSize = 13.sp)
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
@@ -199,7 +290,9 @@ private fun Settings(config: PrinterConfig?, storageError: String, onCancel: (()
 @Composable
 private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: CameraState,
                       cameraEnabled: Boolean, toggleCamera: (Boolean) -> Unit, full: () -> Unit,
-                      command: CommandFeedback, send: (PrinterAction, Telemetry) -> Unit) {
+                      command: CommandFeedback, monitoring: Boolean, monitorMessage: String,
+                      toggleMonitor: (Boolean) -> Unit, openNotificationSettings: () -> Unit,
+                      send: (PrinterAction, Telemetry) -> Unit) {
     val live = telemetry.link == Link.ONLINE && telemetry.receivedAt != null
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
@@ -224,6 +317,19 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
             }
             if (age != null && live) Text("Letzter Status: vor ${age} s", color = if (age > 90) Warn else Muted, fontSize = 12.sp)
             if (telemetry.message.isNotBlank()) Text(telemetry.message, color = Warn, fontSize = 12.sp)
+            HorizontalDivider(color = Muted.copy(alpha = 0.18f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Benachrichtigungen", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (monitoring) "Hintergrundüberwachung an" else "Aus · Druckende und Fehler",
+                        fontSize = 12.sp, color = if (monitoring) Mint else Muted)
+                }
+                Switch(checked = monitoring, onCheckedChange = toggleMonitor)
+            }
+            if (monitorMessage.isNotBlank()) {
+                Text(monitorMessage, color = Warn, fontSize = 12.sp)
+                TextButton(onClick = openNotificationSettings) { Text("Android-Einstellungen") }
+            }
         }
         PanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {

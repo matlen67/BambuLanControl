@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
 import org.eclipse.paho.client.mqttv3.MqttCallback
 import org.eclipse.paho.client.mqttv3.MqttClient
@@ -45,6 +46,7 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
     val camera = _camera.asStateFlow()
     private val connected = AtomicReference<MqttClient?>(null)
     private val sendLock = Mutex()
+    private val cameraLock = Mutex()
     private val sequence = AtomicLong(System.currentTimeMillis() % 1_000_000_000L + 1_000L)
     private val _command = MutableStateFlow(CommandFeedback())
     val command = _command.asStateFlow()
@@ -222,7 +224,9 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
         }
     }
 
-    suspend fun streamCamera() = withContext(Dispatchers.IO) {
+    suspend fun streamCamera() = cameraLock.withLock { streamCameraInternal() }
+
+    private suspend fun streamCameraInternal() = withContext(Dispatchers.IO) {
         var backoff = 2_000L
         try {
             while (currentCoroutineContext().isActive) {

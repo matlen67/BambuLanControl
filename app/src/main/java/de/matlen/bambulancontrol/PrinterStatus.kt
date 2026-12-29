@@ -19,7 +19,8 @@ data class PrinterStatus(
     val ams: AmsStatus = AmsStatus(),
     val lightOn: Boolean? = null,
     val jobId: String? = null,
-    val jobStartedAt: String? = null
+    val jobStartedAt: String? = null,
+    val hmsErrors: Set<String>? = null
 ) {
     // P1 sends deltas, so missing fields must retain the previous value.
     fun merge(report: JSONObject): PrinterStatus {
@@ -46,7 +47,8 @@ data class PrinterStatus(
             ams = report.optJSONObject("ams")?.let { ams.merge(it) } ?: ams,
             lightOn = if (report.hasChamberLight()) report.chamberLight() else lightOn,
             jobId = str("subtask_id", jobId),
-            jobStartedAt = str("gcode_start_time", jobStartedAt)
+            jobStartedAt = str("gcode_start_time", jobStartedAt),
+            hmsErrors = report.hmsErrors(hmsErrors)
         )
     }
 }
