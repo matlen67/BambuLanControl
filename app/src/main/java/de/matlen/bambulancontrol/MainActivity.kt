@@ -246,6 +246,7 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
                 }
             }
         }
+        ControlPanel(telemetry, age, command, send)
         PanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -260,7 +261,6 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
             else LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth().height(7.dp),
                 color = Mint, trackColor = Bg)
         }
-        ControlPanel(telemetry, age, command, send)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Metric("Restzeit", duration(s.remainingMinutes), Modifier.weight(1f))
             Metric("Schicht", "${s.layer ?: "—"} / ${s.totalLayers ?: "—"}", Modifier.weight(1f))
