@@ -125,6 +125,29 @@ private fun LanApp() {
         } else monitorMessage = "Benachrichtigungen in den Android-Einstellungen erlauben."
     }
 
+    fun testNotification(kind: PrintEventKind) {
+        monitorMessage = runCatching { PrintMonitorService.sendTest(context, kind) }
+            .fold(
+                onSuccess = { if (it) "Testbenachrichtigung gesendet." else "Benachrichtigungskanal oder Berechtigung deaktiviert." },
+                onFailure = { "Testbenachrichtigung konnte nicht gesendet werden." }
+            )
+    }
+
+    fun testBackground() {
+        monitorMessage = runCatching { PrintMonitorService.testBackground(context) }
+            .fold(
+                onSuccess = { "Test läuft: App jetzt schließen. Meldung nach 15 Sekunden." },
+                onFailure = { "Bitte zuerst die Hintergrundüberwachung aktivieren." }
+            )
+    }
+
+    fun openAppDetails() {
+        val intent = Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", context.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
     fun openNotificationSettings() {
         val intent = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
@@ -193,7 +216,7 @@ private fun LanApp() {
     ) { inset ->
         Column(Modifier.fillMaxSize().padding(inset).padding(horizontal = 16.dp)) {
             if (settings) Settings(config, error, monitoring || monitorStarting, monitorMessage,
-                ::toggleMonitor, ::openNotificationSettings,
+                ::toggleMonitor, ::openNotificationSettings, ::testNotification, ::testBackground, ::openAppDetails,
                 onCancel = if (config != null) ({ settings = false }) else null,
                 onSave = { next ->
                     runCatching { store.save(next) }.onSuccess {
@@ -235,6 +258,7 @@ private fun LanApp() {
 @Composable
 private fun Settings(config: PrinterConfig?, storageError: String, monitoring: Boolean,
                      monitorMessage: String, toggleMonitor: (Boolean) -> Unit, openNotificationSettings: () -> Unit,
+                     testNotification: (PrintEventKind) -> Unit, testBackground: () -> Unit, openAppDetails: () -> Unit,
                      onCancel: (() -> Unit)?,
                      onSave: (PrinterConfig) -> Unit, onClear: () -> Unit) {
     var ip by remember(config) { mutableStateOf(config?.ip.orEmpty()) }
@@ -277,7 +301,13 @@ private fun Settings(config: PrinterConfig?, storageError: String, monitoring: B
             Text("Die lokale MQTT-Verbindung bleibt bei geschlossenem Bildschirm aktiv. Kamera nur im Vordergrund.",
                 color = Muted, fontSize = 12.sp)
             if (monitorMessage.isNotBlank()) Text(monitorMessage, color = Warn, fontSize = 12.sp)
+            TextButton(onClick = { testNotification(PrintEventKind.FINISHED) }) { Text("Druckende testen") }
+            TextButton(onClick = { testNotification(PrintEventKind.ERROR) }) { Text("Fehlermeldung testen") }
+            TextButton(onClick = testBackground, enabled = monitoring) { Text("Hintergrundtest (15 Sekunden)") }
             TextButton(onClick = openNotificationSettings) { Text("Android-Benachrichtigungen") }
+            Text("Wenn die Überwachungsmeldung beim Schließen verschwindet, prüfe die Akku-Einstellungen (z. B. Keine Einschränkungen bei HyperOS).",
+                color = Muted, fontSize = 12.sp)
+            TextButton(onClick = openAppDetails) { Text("Android-App- und Akku-Einstellungen") }
         }
         Text("Die Zugangsdaten bleiben verschlüsselt auf diesem Gerät. Es wird keine Cloud-Verbindung hergestellt.", color = Muted, fontSize = 13.sp)
     }

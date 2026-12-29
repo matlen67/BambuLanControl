@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -26,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class PrintMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watcher: Job? = null
+    private var backgroundTest: Job? = null
     private var shownText = ""
     private val manager: NotificationManager get() = requireNotNull(getSystemService(NotificationManager::class.java))
 
@@ -40,7 +42,7 @@ class PrintMonitorService : Service() {
         channels()
         // Promote immediately, before reading encrypted configuration or making any network calls.
         try {
-            val notification = ongoing("Verbindung wird aufgebaut…")
+            val notification = ongoing(shownText.ifBlank { "Verbindung wird aufgebaut…" })
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 startForeground(ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             else startForeground(ONGOING_ID, notification)
@@ -86,9 +88,18 @@ class PrintMonitorService : Service() {
                 }
             }
         }
-        // No autonomous restart after a deliberate stop or a process kill; the app can
-        // resume monitoring the next time it is visibly opened if the preference is set.
-        return START_NOT_STICKY
+        if (intent?.action == ACTION_TEST_BACKGROUND) {
+            backgroundTest?.cancel()
+            backgroundTest = serviceScope.launch {
+                delay(15_000)
+                notifyEvent(PrintEvent(PrintEventKind.FINISHED, "Test · Hintergrundüberwachung",
+                    "Der Hintergrunddienst läuft. Dies ist keine echte Druckermeldung."))
+            }
+        }
+        // A system-initiated process kill may recreate this opted-in foreground service
+        // with a null intent. The configuration and opt-in are rechecked above.
+        // Explicit stopSelf()/stopService() and Android force-stop remain respected.
+        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -98,14 +109,7 @@ class PrintMonitorService : Service() {
         super.onDestroy()
     }
 
-    private fun channels() {
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_MONITOR, "Druckerüberwachung",
-            NotificationManager.IMPORTANCE_LOW).apply { description = "Laufende lokale MQTT-Verbindung" })
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_FINISH, "Druck fertig",
-            NotificationManager.IMPORTANCE_HIGH).apply { description = "Benachrichtigung nach erfolgreichem Druck" })
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_ERROR, "Druckerfehler",
-            NotificationManager.IMPORTANCE_HIGH).apply { description = "Druckfehler und ernste HMS-Meldungen" })
-    }
+    private fun channels() = createChannels(manager)
 
     private fun openApp(): PendingIntent = PendingIntent.getActivity(this, 1,
         Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -129,29 +133,65 @@ class PrintMonitorService : Service() {
     }
 
     private fun notifyEvent(event: PrintEvent) {
-        if (!canNotify(this)) return
-        val channel = if (event.kind == PrintEventKind.ERROR) CHANNEL_ERROR else CHANNEL_FINISH
-        val notification = Notification.Builder(this, channel)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(event.title)
-            .setContentText(event.detail)
-            .setStyle(Notification.BigTextStyle().bigText(event.detail))
-            .setContentIntent(openApp())
-            .setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setCategory(if (event.kind == PrintEventKind.ERROR) Notification.CATEGORY_ERROR else Notification.CATEGORY_STATUS)
-            .build()
-        runCatching { manager.notify(eventId.incrementAndGet(), notification) }
+        runCatching { postEvent(this, event) }
     }
 
     companion object {
         private const val ACTION_START = "de.matlen.bambulancontrol.START_MONITOR"
         private const val ACTION_STOP = "de.matlen.bambulancontrol.STOP_MONITOR"
+        private const val ACTION_TEST_BACKGROUND = "de.matlen.bambulancontrol.TEST_BACKGROUND"
         private const val CHANNEL_MONITOR = "printer_monitor"
         private const val CHANNEL_FINISH = "print_finished"
         private const val CHANNEL_ERROR = "printer_errors"
         private const val ONGOING_ID = 100
         private val eventId = AtomicInteger((System.currentTimeMillis() % 1_000_000_000L).toInt() + 1_000)
+
+        private fun createChannels(manager: NotificationManager) {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL_MONITOR, "Druckerüberwachung",
+                NotificationManager.IMPORTANCE_LOW).apply { description = "Laufende lokale MQTT-Verbindung" })
+            manager.createNotificationChannel(NotificationChannel(CHANNEL_FINISH, "Druck fertig",
+                NotificationManager.IMPORTANCE_HIGH).apply { description = "Benachrichtigung nach erfolgreichem Druck" })
+            manager.createNotificationChannel(NotificationChannel(CHANNEL_ERROR, "Druckerfehler",
+                NotificationManager.IMPORTANCE_HIGH).apply { description = "Druckfehler und ernste HMS-Meldungen" })
+        }
+
+        /** Uses the same notification path and channels as actual printer events. */
+        private fun postEvent(context: Context, event: PrintEvent): Boolean {
+            if (!canNotify(context)) return false
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+            val channel = if (event.kind == PrintEventKind.ERROR) CHANNEL_ERROR else CHANNEL_FINISH
+            if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE)
+                return false
+            val open = PendingIntent.getActivity(context, 1,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notification = Notification.Builder(context, channel)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(event.title)
+                .setContentText(event.detail)
+                .setStyle(Notification.BigTextStyle().bigText(event.detail))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setCategory(if (event.kind == PrintEventKind.ERROR) Notification.CATEGORY_ERROR else Notification.CATEGORY_STATUS)
+                .build()
+            manager.notify(eventId.incrementAndGet(), notification)
+            return true
+        }
+
+        fun sendTest(context: Context, kind: PrintEventKind): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+            createChannels(manager)
+            val title = if (kind == PrintEventKind.FINISHED) "Test · Druck fertig" else "Test · Druckerfehler"
+            return postEvent(context, PrintEvent(kind, title, "Testbenachrichtigung – keine echte Druckermeldung."))
+        }
+
+        /** Schedule a one-off test inside the actual service, not in the Activity. */
+        fun testBackground(context: Context) {
+            check(PrinterRuntime.background.value && MonitorPreferences.enabled(context))
+            check(canNotify(context))
+            context.startForegroundService(Intent(context, PrintMonitorService::class.java).setAction(ACTION_TEST_BACKGROUND))
+        }
 
         fun canNotify(context: Context): Boolean {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
