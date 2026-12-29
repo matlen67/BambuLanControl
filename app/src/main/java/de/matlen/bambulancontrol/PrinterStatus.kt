@@ -15,7 +15,8 @@ data class PrinterStatus(
     val bedTarget: Double? = null,
     val fan: Int? = null,
     val speed: Int? = null,
-    val error: Long? = null
+    val error: Long? = null,
+    val ams: AmsStatus = AmsStatus()
 ) {
     // P1 sends deltas, so missing fields must retain the previous value.
     fun merge(report: JSONObject): PrinterStatus {
@@ -38,7 +39,8 @@ data class PrinterStatus(
             bedTarget = temp("bed_target_temper", bedTarget),
             fan = num("cooling_fan_speed", null, 0..15)?.let { (it * 100 + 7) / 15 } ?: fan,
             speed = num("spd_lvl", speed, 1..4),
-            error = report.optString("print_error").toLongOrNull() ?: error
+            error = report.optString("print_error").toLongOrNull() ?: error,
+            ams = report.optJSONObject("ams")?.let { ams.merge(it) } ?: ams
         )
     }
 }
