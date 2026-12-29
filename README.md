@@ -1,6 +1,6 @@
 # BambuLanControl
 
-Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. **Version 1.0.2** vereinfacht das Dashboard: Benachrichtigungen werden ausschließlich in den App-Einstellungen verwaltet. Die Benachrichtigungstest-Schaltflächen bleiben wie seit Version 1.0.1 nur in Debug-Builds sichtbar. MQTT, Livebild, AMS-2-Pro-Rollenanzeige, lokale Druckersteuerung und die Benachrichtigung zum echten Druckende wurden am Bambu Lab P1P mit einem Xiaomi-Smartphone praktisch bestätigt. Die Benachrichtigung bei einem realen Druckerfehler wurde noch nicht am Gerät getestet.
+Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto oder Cloud. **Version 1.0.2** vereinfacht das Dashboard: Benachrichtigungen werden ausschließlich in den App-Einstellungen verwaltet. Die Benachrichtigungstest-Schaltflächen bleiben wie seit Version 1.0.1 nur in Debug-Builds sichtbar. MQTT, Livebild, AMS-2-Pro-Rollenanzeige, lokale Druckersteuerung und die Benachrichtigung zum echten Druckende wurden am Bambu Lab P1P mit einem Xiaomi-Smartphone praktisch bestätigt. Die Benachrichtigung bei einem realen Druckerfehler wurde noch nicht am Gerät getestet.
 
 Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.com/matlen67/SmartPlugControl2): Material 3, mintfarbene Akzente, dunkelblaue Karten und vertraute Einstellungen.
 
