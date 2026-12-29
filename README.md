@@ -1,6 +1,6 @@
 # BambuLanControl
 
-Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. Version **0.1.0** ist eine erste Entwicklungsfassung, noch nicht an einem echten P1P validiert.
+Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. Version **0.2.0** erweitert die vom Nutzer am P1P bestätigte Basis 0.1.0 um die Anzeige des AMS. Die neue AMS-Auswertung steht noch vor dem Gerätetest.
 
 Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.com/matlen67/SmartPlugControl2): Material 3, mintfarbene Akzente, dunkelblaue Karten und vertraute Einstellungen.
 
@@ -8,13 +8,14 @@ Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.co
 
 - Direkte MQTT-Verbindung über TLS zum Drucker, mit automatischer Wiederverbindung.
 - Druckzustand, Dateiname, Fortschritt, geschätzte Restzeit, Schichten, Düsen- und Betttemperaturen (Ist/Soll), Lüfter, Geschwindigkeitsmodus und Fehlercode, soweit die Firmware diese Werte meldet.
+- AMS-Übersicht: vier Slots pro Einheit, Filamentfarbe, Material und Bezeichnung, aktive Spule, Luftfeuchtigkeit, Temperatur sowie gemeldete Trocknungsphase und Restzeit des AMS 2 Pro, sofern lokal verfügbar.
 - JPEG-Liveansicht der optionalen P1P-Kamera mit Vollbild und Ein-/Ausschalter, unabhängig von MQTT. Niedrige Bildrate durch Druckerhardware.
 - Verschlüsselte Speicherung der IP-Adresse, Seriennummer und des LAN Access Codes mit Android Keystore (AES-GCM), kein Backup.
 - Verbindungen sind auf den sichtbaren App-Betrieb ausgerichtet; beim Verlassen werden sie beendet (Socket-Zeitlimits können die Beendigung verzögern).
 
 ## Installation und lokaler Test
 
-1. Repository klonen und Entwicklungsbranch auswählen: `git clone -b develop/0.1.0 https://github.com/matlen67/BambuLanControl.git`
+1. Repository klonen und Entwicklungsbranch auswählen: `git clone -b develop/0.2.0-ams https://github.com/matlen67/BambuLanControl.git`
 2. In Android Studio den Projektordner öffnen. JDK 17, Android SDK 35 und Gradle Wrapper 8.9 verwenden. Android 8 (API 26) oder neuer wird unterstützt.
 3. Gradle synchronisieren. Das Projekt kann anschließend lokal auf einem Android-Gerät gestartet werden. Keine GitHub Actions sind eingerichtet.
 4. Am Drucker unter WLAN LAN-Only aktivieren und bei neueren Firmwareständen ggf. Developer Mode aktivieren. IP, Seriennummer und LAN Access Code bereithalten.
@@ -43,6 +44,18 @@ Protokollreferenzen (Community-Reverse-Engineering, keine garantierte Hersteller
 - [BBL CA-Zertifikatsbundle](https://github.com/Doridian/OpenBambuAPI/blob/main/examples/ca_cert.pem) (unveränderte öffentliche Zertifikate)
 - [Bambu Lab LAN Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-lan-mode)
 
+## AMS-Protokoll (lesend)
+
+- `print.ams.ams[]` und `tray[]` anhand ihrer IDs zusammenführen, statt fehlende Elemente bei P1-Delta-Meldungen zu verwerfen.
+- `ams_exist_bits` und `tray_exist_bits` sind hexadezimale Anwesenheitsmasken; entnommene Spulen werden nicht als aktiv dargestellt.
+- `tray_color` ist RGB(A), nicht ARGB. Die letzte Byteposition ist Alpha. Leere/ungültige Farben bleiben unbekannt.
+- `tray_now` bezeichnet auf P1 den globalen Slot (Einheit × 4 + Slot); 254 = externe Spule, 255 = keine Spule aktiv.
+- Nur `humidity_raw` liefert eine prozentuale Feuchte. Sonst wird die gemeldete Feuchtestufe (umgekehrt für 1 = trocken, 5 = feucht) angezeigt, keine Schätzung in Prozent.
+- `info` ist ein hexadezimales Bitfeld: Modell in Bits 0–3, Trocknungsphase in Bits 4–7. `dry_time` ist die gemeldete Restzeit in Minuten. Ein positiver Timer allein beweist keine aktive Trocknung. Nicht alle P1-Firmwarestände liefern diese Werte.
+- Einheiten 0–3 mit je vier Slots werden unterstützt; AMS HT und andere Modelle mit abweichender Slotstruktur sind nicht implementiert.
+
+Weitere Protokollreferenz: [AMS-Feldkatalog](https://github.com/ClusterM/open-bamboo-networking/blob/master/research/12.01.03-fields-ams.md), [Feuchtefeld](https://github.com/greghesp/ha-bambulab/issues/1235).
+
 ## Fehlerbehebung
 
 - **MQTT nicht verbunden:** IP, LAN Access Code, Seriennummer (exakt wie am Gerät), Netzwerk und Developer Mode prüfen. Gast-WLAN/Client-Isolation darf den Zugriff nicht blockieren.
@@ -51,16 +64,17 @@ Protokollreferenzen (Community-Reverse-Engineering, keine garantierte Hersteller
 - **Kamera ohne Bild:** Beim P1P muss eine Kamera installiert sein; ggf. OrcaSlicer-/Studio-Livebild schließen. Die MQTT-Statusanzeige bleibt separat aktiv.
 - **Fehlende einzelne Werte:** Nicht alle Firmwarestände liefern alle Felder; die App zeigt unbekannte Werte als Strich.
 
-## Testplan (noch nicht ausgeführt)
+## Testplan (AMS-Änderungen noch nicht ausgeführt)
 
 - Android-Studio-Sync und lokaler Build.
 - Unit-Tests: `gradlew.bat testDebugUnitTest` bzw. `./gradlew testDebugUnitTest` (Parser, Kamera-Framegrenzen, Konfiguration).
 - Auf Xiaomi mit echtem P1P: Zugangsdaten speichern, Status im Leerlauf sowie während Druck prüfen, Vollbild öffnen, WLAN unterbrechen und wieder verbinden, App schließen/öffnen, falschen Code und fehlende Kamera testen.
 - Temperaturen, Restzeit und Fortschritt mit OrcaSlicer vergleichen.
+- AMS: Farben und Materialien mit OrcaSlicer vergleichen, Spule entnehmen und einlegen, aktiven Slot während eines Drucks wechseln, Temperatur / Feuchte und Trocknungsanzeige vergleichen. Die Tests decken vollständige und partielle MQTT-Meldungen ab.
 
 ## Roadmap
 
-- AMS 2 Pro: Filamentslots und Material, Farben, AMS-Temperatur/-Feuchte und Trocknungsstatus nach Prüfung echter lokaler MQTT-Daten. Keine Annahme eines festen Schemas in 0.1.0.
+- AMS 2 Pro: Firmwareabhängige Statusfelder am echten P1P prüfen; zusätzliche Trocknungssteuerung und weitere AMS-Modelle später.
 - Optionale Drucksteuerung (Pause, Fortsetzen, Licht), sofern von Firmware und Developer Mode unterstützt.
 - Weitere Druckermodelle, Benachrichtigungen und ggf. mehrere Geräte.
 

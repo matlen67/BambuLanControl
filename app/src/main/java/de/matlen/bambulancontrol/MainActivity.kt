@@ -5,8 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,9 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -258,10 +263,116 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
             Metric("Geschwindigkeit", when(s.speed) { 1 -> "Leise"; 2 -> "Standard"; 3 -> "Sport"; 4 -> "Turbo"; else -> "—" },
                 Modifier.weight(1f))
         }
+        if (s.ams.units.isNotEmpty()) {
+            s.ams.units.values.sortedBy { it.id }.forEach { unit -> AmsPanel(unit, s.ams) }
+        } else if (live) PanelCard {
+            Text("AMS", fontWeight = FontWeight.SemiBold)
+            Text(if (s.ams.reported) "Kein unterstütztes AMS erkannt" else "Warte auf AMS-Daten…", color = Muted, fontSize = 13.sp)
+        }
         if (s.error != null && s.error != 0L) PanelCard {
             Text("Druckerfehler", color = ErrorColor)
             Text("Code: 0x" + s.error.toString(16).uppercase(), color = Muted)
         }
+    }
+}
+
+@Composable
+private fun AmsPanel(unit: AmsUnit, status: AmsStatus) {
+    PanelCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(unit.modelName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Einheit ${'A' + unit.id}", color = Muted, fontSize = 12.sp)
+            }
+            if (status.activeTray == 254) Text("Externe Spule", color = Muted, fontSize = 12.sp)
+            else if (status.activeTray == 255) Text("Keine Spule aktiv", color = Muted, fontSize = 12.sp)
+            else if (status.activeTray != null && status.activeTray / 4 == unit.id && status.isActive(unit.id, status.activeTray % 4)) {
+                Text("Aktiv: ${'A' + unit.id}${status.activeTray % 4 + 1}", color = Mint, fontSize = 12.sp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (slot in 0..3) {
+                val tray = unit.trays[slot] ?: AmsTray(slot)
+                TrayCard(tray, "${'A' + unit.id}${slot + 1}", status.isActive(unit.id, slot), Modifier.weight(1f))
+            }
+        }
+        HorizontalDivider(color = Muted.copy(alpha = 0.18f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Temperatur", color = Muted, fontSize = 12.sp)
+                Text(temperature(unit.temperature), color = Mint, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Luftfeuchtigkeit", color = Muted, fontSize = 12.sp)
+                val percent = unit.humidityPercent?.let { NumberFormat.getNumberInstance(Locale.GERMANY)
+                    .apply { maximumFractionDigits = 1 }.format(it) + " %" }
+                Text(percent ?: unit.humidityLevel?.let { "Stufe $it/5" } ?: "—",
+                    color = Mint, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                unit.humidityLevel?.let {
+                    Text(if (percent != null) "Stufe $it/5 · 1 = trocken" else "1 = trocken, 5 = feucht",
+                        color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        if (unit.model == 3 || unit.dryingMinutes != null) {
+            HorizontalDivider(color = Muted.copy(alpha = 0.18f))
+            val dryingLabel = when (unit.dryingState) {
+                0 -> if ((unit.dryingMinutes ?: 0) > 0) "Aktivität nicht bestätigt" else "Kein aktiver Status"
+                1 -> "Vorbereitung"
+                2 -> "Trocknet"
+                3 -> "Kühlt ab"
+                null -> "Status unbekannt"
+                else -> "Statuscode ${unit.dryingState}"
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Trocknung", color = Muted, fontSize = 12.sp)
+                    Text(dryingLabel, color = if (unit.dryingState == 2) Mint else Muted, fontWeight = FontWeight.Medium)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("Gemeldete Restzeit", color = Muted, fontSize = 11.sp)
+                    Text(duration(unit.dryingMinutes), color = Mint, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrayCard(tray: AmsTray, label: String, active: Boolean, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    val color = tray.rgb?.takeIf { tray.present != false }?.let { Color((0xFF000000L or it).toInt()) }
+    Column(
+        modifier.clip(shape).background(Bg).border(1.dp, if (active) Mint else Muted.copy(alpha = 0.18f), shape)
+            .padding(vertical = 9.dp, horizontal = 3.dp).heightIn(min = 114.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(label, color = if (active) Mint else Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Canvas(Modifier.size(42.dp)) {
+            val radius = size.minDimension * 0.43f
+            if (color != null) {
+                drawCircle(color, radius)
+                drawCircle(Muted.copy(alpha = 0.8f), radius, style = Stroke(width = 1.5.dp.toPx()))
+                drawCircle(Bg, radius * 0.34f)
+                drawCircle(Muted, radius * 0.34f, style = Stroke(width = 1.dp.toPx()))
+            } else {
+                drawCircle(Muted.copy(alpha = 0.45f), radius, style = Stroke(width = 2.dp.toPx()))
+                drawCircle(Muted.copy(alpha = 0.45f), radius * 0.31f, style = Stroke(width = 1.5.dp.toPx()))
+            }
+        }
+        Text(when {
+            tray.present == false -> "Leer"
+            tray.material != null -> tray.material
+            tray.present == true -> "Unbekannt"
+            else -> "—"
+        }, fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 2,
+            textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        if (tray.present != false && tray.name != null && !tray.name.equals(tray.material, ignoreCase = true)) {
+            Text(tray.name, color = Muted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center)
+        }
+        if (active) Text("Aktiv", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
 }
 
