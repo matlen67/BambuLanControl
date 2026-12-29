@@ -1,6 +1,6 @@
 # BambuLanControl
 
-Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. Version **0.4.1** ergänzt die am P1P bestätigte Version 0.3.0 (MQTT, Kamera, AMS-Filamentrollen und Druckersteuerung) um optionale lokale Android-Benachrichtigungen. Version 0.4.1 ermöglicht die systemseitige Wiederherstellung des aktivierten Dienstes und ergänzt Testbenachrichtigungen. Die Hintergrundüberwachung steht noch vor dem erfolgreichen Gerätetest.
+Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. **Version 1.0.0** ist die erste offizielle Quellcode-Version. MQTT, Livebild, AMS-2-Pro-Rollenanzeige, lokale Druckersteuerung und die Benachrichtigung zum echten Druckende wurden am Bambu Lab P1P mit einem Xiaomi-Smartphone praktisch bestätigt. Die Benachrichtigung bei einem realen Druckerfehler wurde noch nicht am Gerät getestet.
 
 Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.com/matlen67/SmartPlugControl2): Material 3, mintfarbene Akzente, dunkelblaue Karten und vertraute Einstellungen.
 
@@ -17,7 +17,7 @@ Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.co
 
 ## Installation und lokaler Test
 
-1. Repository klonen und Entwicklungsbranch auswählen: `git clone -b develop/0.4.0-notifications https://github.com/matlen67/BambuLanControl.git`
+1. Repository klonen: `git clone https://github.com/matlen67/BambuLanControl.git` (Hauptbranch `main`). Der Quellcode kann lokal in Android Studio gebaut werden.
 2. In Android Studio den Projektordner öffnen. Android SDK 35 und Gradle 9.6.0 über den Wrapper verwenden. Das Projekt verwendet Java-17-Toolchain und JVM-Ziel 17. Für Gradle in Android Studio das kompatible integrierte JDK nutzen. Android 8 (API 26) oder neuer wird unterstützt.
 3. Gradle synchronisieren. Das Projekt kann anschließend lokal auf einem Android-Gerät gestartet werden. Keine GitHub Actions sind eingerichtet.
 4. Am Drucker unter WLAN LAN-Only aktivieren und bei neueren Firmwareständen ggf. Developer Mode aktivieren. IP, Seriennummer und LAN Access Code bereithalten.
@@ -73,7 +73,7 @@ Weitere Protokollreferenz: [AMS-Feldkatalog](https://github.com/ClusterM/open-ba
 3. Druckende wird beim Übergang eines zuvor beobachteten aktiven Drucks zu `FINISH` gemeldet. Ein alter FINISH-Status beim Start erzeugt keinen Alarm. `FAILED` kann auf P1 auch Abbruch bedeuten, daher wird dies entsprechend bezeichnet. Neue `print_error`-Codes und HMS-Meldungen der Stufen 1/2 erzeugen Fehlerbenachrichtigungen. Wiederholte identische Statusmeldungen werden nicht erneut gemeldet.
 4. Android bietet getrennte Benachrichtigungskanäle für Druckende, Fehler und Überwachungsstatus. In den App-Einstellungen lassen sich Druckende und Fehler unabhängig vom Drucker testen. Der Hintergrundtest erzeugt nach 15 Sekunden im laufenden Dienst eine klar gekennzeichnete Testmeldung (kein MQTT-Ereignis); währenddessen kann das App-Fenster geschlossen werden. Den Überwachungsstatus in der Benachrichtigungsleiste kontrollieren.
 
-Die Activity und der Foreground Service vom Typ `connectedDevice` teilen sich einen process-lokalen MQTT-Client. Der Dienst arbeitet nur nach Opt-in; kein Cloud-Dienst, kein zusätzlicher Kamera-Stream und keine automatische Wiederholung von Druckbefehlen. Er startet nicht nach einem Geräte-Neustart automatisch. Seit 0.4.1 kann Android den aktiven Dienst nach einem systembedingten Prozessverlust wiederherstellen (START_STICKY); dabei wird die zuvor gespeicherte Freigabe und Druckerkonfiguration erneut geprüft. Bewusstes Beenden des Dienstes und Androids erzwungener App-Stopp bleiben wirksam. Bei Prozessverlust oder WLAN-Ausfall können zwischenzeitliche Ereignisse fehlen. Insbesondere Xiaomi/HyperOS kann eine Ausnahme von Akku-Einschränkungen benötigen; die App-Einstellungen bieten einen direkten Zugang zu den Android-App-Informationen. Das System entscheidet, ob und wann der Dienst wiederhergestellt wird. Android 13+ verlangt die Benachrichtigungsberechtigung. Der Dienst erfüllt die Berechtigungen für connectedDevice unter Android 14+.
+Die Activity und der Foreground Service vom Typ `connectedDevice` teilen sich einen prozesslokalen MQTT-Client. Der Dienst arbeitet nur nach Opt-in; kein Cloud-Dienst, kein zusätzlicher Kamera-Stream und keine automatische Wiederholung von Druckbefehlen. Er startet nicht nach einem Geräte-Neustart automatisch. Android kann den aktiven Dienst nach einem systembedingten Prozessverlust wiederherstellen (START_STICKY); dabei wird die zuvor gespeicherte Freigabe und Druckerkonfiguration erneut geprüft. Bewusstes Beenden des Dienstes und Androids erzwungener App-Stopp bleiben wirksam. Bei Prozessverlust oder WLAN-Ausfall können zwischenzeitliche Ereignisse fehlen. Insbesondere Xiaomi/HyperOS kann eine Ausnahme von Akku-Einschränkungen benötigen; die App-Einstellungen bieten einen direkten Zugang zu den Android-App-Informationen. Das System entscheidet, ob und wann der Dienst wiederhergestellt wird. **Hinweis zu HyperOS 4:** Beim einzelnen Wegwischen der App blieb die Überwachungsbenachrichtigung im praktischen Test erhalten. Beim Schließen aller Apps über das X wurde auch der Dienst beendet. In diesem Fall die App erneut öffnen und den Überwachungsstatus prüfen. Android 13+ verlangt die Benachrichtigungsberechtigung. Der Dienst erfüllt die Berechtigungen für connectedDevice unter Android 14+.
 
 ## Fehlerbehebung
 
@@ -83,7 +83,9 @@ Die Activity und der Foreground Service vom Typ `connectedDevice` teilen sich ei
 - **Kamera ohne Bild:** Beim P1P muss eine Kamera installiert sein; ggf. OrcaSlicer-/Studio-Livebild schließen. Die MQTT-Statusanzeige bleibt separat aktiv.
 - **Fehlende einzelne Werte:** Nicht alle Firmwarestände liefern alle Felder; die App zeigt unbekannte Werte als Strich.
 
-## Testplan (Benachrichtigungen noch nicht ausgeführt)
+## Getestet und weitere Prüfungen
+
+Praktisch bestätigt: MQTT-Status, Livebild, AMS-Rollenanzeige, Pause, Beleuchtung, Abbruch, Hintergrunddienst nach Einzel-Wegwischen und Benachrichtigung bei echtem Druckende (Dateiname auf dem Sperrbildschirm). Eine echte Druckerstörung, weitere Firmware-/Gerätekombinationen und die folgenden vertiefenden Tests sind noch nicht vollständig geprüft. Zum Release wurde kein neuer Build gestartet.
 
 - Android-Studio-Sync und lokaler Build.
 - Unit-Tests: `gradlew.bat testDebugUnitTest` bzw. `./gradlew testDebugUnitTest` (Parser, Kamera-Framegrenzen, Konfiguration).
@@ -95,7 +97,7 @@ Die Activity und der Foreground Service vom Typ `connectedDevice` teilen sich ei
 
 ## Roadmap
 
-- AMS 2 Pro: Firmwareabhängige Statusfelder am echten P1P prüfen; zusätzliche Trocknungssteuerung und weitere AMS-Modelle später.
+- AMS 2 Pro: Weitere firmwareabhängige Statusfelder am echten P1P prüfen; zusätzliche Trocknungssteuerung und weitere AMS-Modelle später.
 - Benachrichtigungen bei weiteren Druckerzuständen nur nach Prüfung am Gerät.
 - Weitere Druckermodelle und ggf. mehrere Geräte.
 
