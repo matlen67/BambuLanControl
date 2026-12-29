@@ -17,7 +17,7 @@ Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.co
 ## Installation und lokaler Test
 
 1. Repository klonen und Entwicklungsbranch auswählen: `git clone -b develop/0.3.0-control https://github.com/matlen67/BambuLanControl.git`
-2. In Android Studio den Projektordner öffnen. JDK 17, Android SDK 35 und Gradle Wrapper 8.9 verwenden. Android 8 (API 26) oder neuer wird unterstützt.
+2. In Android Studio den Projektordner öffnen. Android SDK 35 und Gradle 9.6.0 über den Wrapper verwenden. Das Projekt verwendet Java-17-Toolchain und JVM-Ziel 17. Für Gradle in Android Studio das kompatible integrierte JDK nutzen. Android 8 (API 26) oder neuer wird unterstützt.
 3. Gradle synchronisieren. Das Projekt kann anschließend lokal auf einem Android-Gerät gestartet werden. Keine GitHub Actions sind eingerichtet.
 4. Am Drucker unter WLAN LAN-Only aktivieren und bei neueren Firmwareständen ggf. Developer Mode aktivieren. IP, Seriennummer und LAN Access Code bereithalten.
 5. Handy mit dem gleichen erreichbaren WLAN verbinden. In der App die drei Werte eingeben und speichern.
@@ -33,7 +33,7 @@ Nur private IPv4-Adressen (RFC1918 sowie Link-Local) werden unterstützt. Für e
 | Vollstatus | `device/<serial>/request` mit `pushing.pushall`; keine laufenden Kurzintervallabfragen, beim Verbindungsaufbau bzw. bei ausbleibendem Status frühestens nach fünf Minuten erneut innerhalb einer laufenden Verbindung; Wiederverbindungsanfragen werden begrenzt |
 | Kamera | TCP 6000 über TLS; Authentifizierung (80 Byte), anschließend 16-Byte-Header mit little-endian JPEG-Länge und JPEG-Nutzdaten |
 | TLS | Eingebettete Bambu-CA-Zertifikate aus OpenBambuAPI und Prüfung des Zertifikat-CN gegen die eingegebene Seriennummer; kein Trust-All-Fallback |
-| App | Kotlin 2.1.21, Jetpack Compose, Android Gradle Plugin 8.7.3, Paho MQTT |
+| App | Kotlin 2.2.10, Jetpack Compose, Android Gradle Plugin 9.5.3, Paho MQTT |
 
 MQTT und Kamera laufen unabhängig in IO-Coroutines. Die Kamera verwirft ungültige Frames und beschränkt Framegröße und Auflösung. Der Status zeigt fehlende Daten als Strich statt als Null. Ein Zeitstempel macht alte Meldungen sichtbar. Steuerbefehle verwenden dieselbe TLS-MQTT-Verbindung; sie werden nur nach explizitem Antippen und ohne Retain oder automatische Wiederholung gesendet.
 
@@ -90,4 +90,4 @@ Weitere Protokollreferenz: [AMS-Feldkatalog](https://github.com/ClusterM/open-ba
 
 Unabhängiges Community-Projekt, nicht mit Bambu Lab verbunden. Lizenz: MIT.
 
-Der Gradle Wrapper stammt aus dem offiziellen [Gradle-8.9.0-Tag](https://github.com/gradle/gradle/tree/v8.9.0) (Apache-2.0).
+Die Wrapper-Startdateien stammen aus dem offiziellen [Gradle-8.9.0-Tag](https://github.com/gradle/gradle/tree/v8.9.0) (Apache-2.0); die Distributions-URL wurde entsprechend der lokal getesteten Konfiguration auf Gradle 9.6.0 aktualisiert.
