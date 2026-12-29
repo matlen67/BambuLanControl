@@ -19,11 +19,30 @@ Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.co
 
 1. Repository klonen: `git clone https://github.com/matlen67/BambuLanControl.git` (Hauptbranch `main`). Der Quellcode kann lokal in Android Studio gebaut werden.
 2. In Android Studio den Projektordner öffnen. Android SDK 35 und Gradle 9.6.0 über den Wrapper verwenden. Das Projekt verwendet Java-17-Toolchain und JVM-Ziel 17. Für Gradle in Android Studio das kompatible integrierte JDK nutzen. Android 8 (API 26) oder neuer wird unterstützt.
-3. Gradle synchronisieren. Das Projekt kann anschließend lokal auf einem Android-Gerät gestartet werden. Keine GitHub Actions sind eingerichtet.
+3. Gradle synchronisieren. Das Projekt kann anschließend lokal auf einem Android-Gerät gestartet werden. Der optionale Release-Workflow läuft ausschließlich nach manuellem Start.
 4. Am Drucker unter WLAN LAN-Only aktivieren und bei neueren Firmwareständen ggf. Developer Mode aktivieren. IP, Seriennummer und LAN Access Code bereithalten.
 5. Handy mit dem gleichen erreichbaren WLAN verbinden. In der App die drei Werte eingeben und speichern.
 
 Nur private IPv4-Adressen (RFC1918 sowie Link-Local) werden unterstützt. Für einen VPN-Zugriff sollte der Drucker ebenfalls über eine private IPv4-Adresse erreichbar sein. Keine Ports ins Internet weiterleiten.
+
+## Signierte APK und GitHub-Release (optional)
+
+Der Workflow [Build signed release APK](https://github.com/matlen67/BambuLanControl/actions/workflows/release.yml) wird ausschließlich über **Actions → Build signed release APK → Run workflow** auf dem Branch `main` gestartet. Es gibt keine automatischen Builds bei Push, Pull Request oder Tag. Ein bestehender Release oder Tag wird nicht überschrieben.
+
+Vor dem ersten Start unter **Settings → Secrets and variables → Actions → New repository secret** die vier Signier-Secrets anlegen:
+
+| Name | Inhalt |
+|---|---|
+| `KEYSTORE_BASE64` | Base64-kodierte Android-Release-Keystore-Datei |
+| `KEYSTORE_PASSWORD` | Passwort des Keystores |
+| `KEY_ALIAS` | Alias des Signierschlüssels |
+| `KEY_PASSWORD` | Passwort des Signierschlüssels |
+
+Die Werte werden nicht im Repository gespeichert. Wie bei SmartPlugControl2 kann der vorhandene eigene Release-Keystore verwendet werden, sofern gewünscht. Secrets anderer Repositories stehen hier nicht automatisch zur Verfügung. Den gleichen Signierschlüssel für spätere App-Updates beibehalten.
+
+Der Workflow liest `versionName` aus `app/build.gradle.kts`, baut die unsigned Release-APK, richtet sie aus, signiert und prüft sie. Er legt die signierte APK und ihre SHA-256-Prüfsumme als Workflow-Artefakt und in einem GitHub-Release-Entwurf `v<versionName>` ab. Nach Kontrolle des Entwurfs wird dieser manuell über **Publish release** veröffentlicht.
+
+Eine mit einem anderen Schlüssel signierte Installation (z. B. Android-Studio-Debug-APK) lässt sich nicht direkt durch die Release-APK aktualisieren. Vor einer gegebenenfalls nötigen Deinstallation die Drucker-Verbindungsdaten bereithalten; lokal gespeicherte Einstellungen gehen dabei verloren.
 
 ## Protokoll und Architektur
 
@@ -85,7 +104,7 @@ Die Activity und der Foreground Service vom Typ `connectedDevice` teilen sich ei
 
 ## Getestet und weitere Prüfungen
 
-Praktisch bestätigt: MQTT-Status, Livebild, AMS-Rollenanzeige, Pause, Beleuchtung, Abbruch, Hintergrunddienst nach Einzel-Wegwischen und Benachrichtigung bei echtem Druckende (Dateiname auf dem Sperrbildschirm). Eine echte Druckerstörung, weitere Firmware-/Gerätekombinationen und die folgenden vertiefenden Tests sind noch nicht vollständig geprüft. Zum Release wurde kein neuer Build gestartet.
+Praktisch bestätigt: MQTT-Status, Livebild, AMS-Rollenanzeige, Pause, Beleuchtung, Abbruch, Hintergrunddienst nach Einzel-Wegwischen und Benachrichtigung bei echtem Druckende (Dateiname auf dem Sperrbildschirm). Eine echte Druckerstörung, weitere Firmware-/Gerätekombinationen und die folgenden vertiefenden Tests sind noch nicht vollständig geprüft. Zum Quellcode-Release 1.0.0 wurde kein neuer Build gestartet; der optionale Build-Workflow muss separat manuell gestartet werden.
 
 - Android-Studio-Sync und lokaler Build.
 - Unit-Tests: `gradlew.bat testDebugUnitTest` bzw. `./gradlew testDebugUnitTest` (Parser, Kamera-Framegrenzen, Konfiguration).
