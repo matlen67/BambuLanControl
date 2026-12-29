@@ -232,8 +232,7 @@ private fun LanApp() {
                     }.onFailure { error = "Einstellungen konnten nicht gelöscht werden." }
                 })
             else Dashboard(config!!, telemetry, camera, cameraEnabled, { cameraEnabled = it },
-                { fullscreen = true }, command, monitoring || monitorStarting, monitorMessage,
-                ::toggleMonitor, ::openNotificationSettings, { action, expected ->
+                { fullscreen = true }, command, { action, expected ->
                     session?.let { current -> scope.launch { current.send(action, expected) } }
                 })
         }
@@ -324,9 +323,7 @@ private fun Settings(config: PrinterConfig?, storageError: String, monitoring: B
 @Composable
 private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: CameraState,
                       cameraEnabled: Boolean, toggleCamera: (Boolean) -> Unit, full: () -> Unit,
-                      command: CommandFeedback, monitoring: Boolean, monitorMessage: String,
-                      toggleMonitor: (Boolean) -> Unit, openNotificationSettings: () -> Unit,
-                      send: (PrinterAction, Telemetry) -> Unit) {
+                      command: CommandFeedback, send: (PrinterAction, Telemetry) -> Unit) {
     val live = telemetry.link == Link.ONLINE && telemetry.receivedAt != null
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
@@ -351,19 +348,6 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
             }
             if (age != null && live) Text("Letzter Status: vor ${age} s", color = if (age > 90) Warn else Muted, fontSize = 12.sp)
             if (telemetry.message.isNotBlank()) Text(telemetry.message, color = Warn, fontSize = 12.sp)
-            HorizontalDivider(color = Muted.copy(alpha = 0.18f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Benachrichtigungen", style = MaterialTheme.typography.bodyMedium)
-                    Text(if (monitoring) "Hintergrundüberwachung an" else "Aus · Druckende und Fehler",
-                        fontSize = 12.sp, color = if (monitoring) Mint else Muted)
-                }
-                Switch(checked = monitoring, onCheckedChange = toggleMonitor)
-            }
-            if (monitorMessage.isNotBlank()) {
-                Text(monitorMessage, color = Warn, fontSize = 12.sp)
-                TextButton(onClick = openNotificationSettings) { Text("Android-Einstellungen") }
-            }
         }
         PanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {

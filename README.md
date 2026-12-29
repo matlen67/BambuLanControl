@@ -1,6 +1,6 @@
 # BambuLanControl
 
-Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. **Version 1.0.1** ist ein kleines Oberflächen-Update der ersten offiziellen Version 1.0.0: Die Benachrichtigungstest-Schaltflächen sind nur noch in Debug-Builds sichtbar. MQTT, Livebild, AMS-2-Pro-Rollenanzeige, lokale Druckersteuerung und die Benachrichtigung zum echten Druckende wurden am Bambu Lab P1P mit einem Xiaomi-Smartphone praktisch bestätigt. Die Benachrichtigung bei einem realen Druckerfehler wurde noch nicht am Gerät getestet.
+Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. **Version 1.0.2** vereinfacht das Dashboard: Benachrichtigungen werden ausschließlich in den App-Einstellungen verwaltet. Die Benachrichtigungstest-Schaltflächen bleiben wie seit Version 1.0.1 nur in Debug-Builds sichtbar. MQTT, Livebild, AMS-2-Pro-Rollenanzeige, lokale Druckersteuerung und die Benachrichtigung zum echten Druckende wurden am Bambu Lab P1P mit einem Xiaomi-Smartphone praktisch bestätigt. Die Benachrichtigung bei einem realen Druckerfehler wurde noch nicht am Gerät getestet.
 
 Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.com/matlen67/SmartPlugControl2): Material 3, mintfarbene Akzente, dunkelblaue Karten und vertraute Einstellungen.
 
@@ -91,7 +91,7 @@ Weitere Protokollreferenz: [AMS-Feldkatalog](https://github.com/ClusterM/open-ba
 
 ## Benachrichtigungen
 
-1. Im Dashboard oder unter Einstellungen den Schalter **Benachrichtigungen** aktivieren und Android die Berechtigung erteilen.
+1. Unter Einstellungen den Schalter **Benachrichtigungen** aktivieren und Android die Berechtigung erteilen.
 2. Die dauerhafte, geräuschlose Statusbenachrichtigung zeigt an, dass die lokale Überwachung aktiv ist. Über **Beenden** oder den Schalter lässt sie sich jederzeit stoppen.
 3. Druckende wird beim Übergang eines zuvor beobachteten aktiven Drucks zu `FINISH` gemeldet. Ein alter FINISH-Status beim Start erzeugt keinen Alarm. `FAILED` kann auf P1 auch Abbruch bedeuten, daher wird dies entsprechend bezeichnet. Neue `print_error`-Codes und HMS-Meldungen der Stufen 1/2 erzeugen Fehlerbenachrichtigungen. Wiederholte identische Statusmeldungen werden nicht erneut gemeldet.
 4. Android bietet getrennte Benachrichtigungskanäle für Druckende, Fehler und Überwachungsstatus. Nur im Debug-Build (Android Studio) lassen sich in den App-Einstellungen Druckende und Fehler unabhängig vom Drucker testen. Der Hintergrundtest erzeugt nach 15 Sekunden im laufenden Dienst eine klar gekennzeichnete Testmeldung (kein MQTT-Ereignis); währenddessen kann das App-Fenster geschlossen werden. In der Release-APK werden diese drei Testschaltflächen nicht angezeigt. Den Überwachungsstatus in der Benachrichtigungsleiste kontrollieren.
