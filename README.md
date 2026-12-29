@@ -1,11 +1,12 @@
 # BambuLanControl
 
-Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. Version **0.2.0** erweitert die vom Nutzer am P1P bestätigte Basis 0.1.0 um die Anzeige des AMS. Die neue AMS-Auswertung steht noch vor dem Gerätetest.
+Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto, Cloud oder ioBroker. Version **0.3.0** ergänzt die am P1P bestätigte Version 0.2.0 (MQTT, Kamera, AMS-Filamentrollen) um lokale Druckersteuerung. Die Befehle müssen noch direkt am P1P getestet werden.
 
 Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.com/matlen67/SmartPlugControl2): Material 3, mintfarbene Akzente, dunkelblaue Karten und vertraute Einstellungen.
 
 ## Funktionen
 
+- Druckersteuerung: Licht ein/aus, Pause, Fortsetzen und Druckabbruch mit Bestätigungsdialog. Keine weiteren Steuerbefehle.
 - Direkte MQTT-Verbindung über TLS zum Drucker, mit automatischer Wiederverbindung.
 - Druckzustand, Dateiname, Fortschritt, geschätzte Restzeit, Schichten, Düsen- und Betttemperaturen (Ist/Soll), Lüfter, Geschwindigkeitsmodus und Fehlercode, soweit die Firmware diese Werte meldet.
 - AMS-Übersicht: vier Slots pro Einheit, Filamentfarbe, Material und Bezeichnung, aktive Spule, Luftfeuchtigkeit, Temperatur sowie gemeldete Trocknungsphase und Restzeit des AMS 2 Pro, sofern lokal verfügbar.
@@ -15,7 +16,7 @@ Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.co
 
 ## Installation und lokaler Test
 
-1. Repository klonen und Entwicklungsbranch auswählen: `git clone -b develop/0.2.0-ams https://github.com/matlen67/BambuLanControl.git`
+1. Repository klonen und Entwicklungsbranch auswählen: `git clone -b develop/0.3.0-control https://github.com/matlen67/BambuLanControl.git`
 2. In Android Studio den Projektordner öffnen. JDK 17, Android SDK 35 und Gradle Wrapper 8.9 verwenden. Android 8 (API 26) oder neuer wird unterstützt.
 3. Gradle synchronisieren. Das Projekt kann anschließend lokal auf einem Android-Gerät gestartet werden. Keine GitHub Actions sind eingerichtet.
 4. Am Drucker unter WLAN LAN-Only aktivieren und bei neueren Firmwareständen ggf. Developer Mode aktivieren. IP, Seriennummer und LAN Access Code bereithalten.
@@ -34,7 +35,7 @@ Nur private IPv4-Adressen (RFC1918 sowie Link-Local) werden unterstützt. Für e
 | TLS | Eingebettete Bambu-CA-Zertifikate aus OpenBambuAPI und Prüfung des Zertifikat-CN gegen die eingegebene Seriennummer; kein Trust-All-Fallback |
 | App | Kotlin 2.1.21, Jetpack Compose, Android Gradle Plugin 8.7.3, Paho MQTT |
 
-MQTT und Kamera laufen unabhängig in IO-Coroutines. Die Kamera verwirft ungültige Frames und beschränkt Framegröße und Auflösung. Der Status zeigt fehlende Daten als Strich statt als Null. Ein Zeitstempel macht alte Meldungen sichtbar. Steuerungsbefehle (außer der lesenden Vollstatus-Anfrage) sind bewusst nicht enthalten.
+MQTT und Kamera laufen unabhängig in IO-Coroutines. Die Kamera verwirft ungültige Frames und beschränkt Framegröße und Auflösung. Der Status zeigt fehlende Daten als Strich statt als Null. Ein Zeitstempel macht alte Meldungen sichtbar. Steuerbefehle verwenden dieselbe TLS-MQTT-Verbindung; sie werden nur nach explizitem Antippen und ohne Retain oder automatische Wiederholung gesendet.
 
 Protokollreferenzen (Community-Reverse-Engineering, keine garantierte Hersteller-API):
 
@@ -56,6 +57,14 @@ Protokollreferenzen (Community-Reverse-Engineering, keine garantierte Hersteller
 
 Weitere Protokollreferenz: [AMS-Feldkatalog](https://github.com/ClusterM/open-bamboo-networking/blob/master/research/12.01.03-fields-ams.md), [Feuchtefeld](https://github.com/greghesp/ha-bambulab/issues/1235).
 
+## Druckersteuerung
+
+- MQTT-Topic `device/<serial>/request`, mit `print.pause`, `print.resume`, `print.stop` oder `system.ledctrl` (chamber_light). Diese Befehle können den Developer Mode erfordern; keine Umgehung der Firmware-Autorisierung.
+- Nur aktuelle Verbindungen; Druckbefehle sind an geeignete Druckzustände und aktuelle Statusdaten gebunden. Beim Abbrechen wird zusätzlich der erfasste Auftrag mit dem aktuellen Status verglichen.
+- Der Abbruch erfordert eine Bestätigung. Es werden keine Befehle für eine spätere Verbindung zwischengespeichert oder automatisch wiederholt.
+- Eine MQTT-Übertragung oder ein `result: success` bedeutet noch keine tatsächliche Zustandsänderung. Die App wartet auf eine explizite neue Statusmeldung (`gcode_state` bzw. `lights_report`) und zeigt nach 25 Sekunden ohne Bestätigung einen Hinweis. Beim Verbindungsverlust wird ein ausstehender Befehl als unbestätigt gekennzeichnet.
+- Sicherheitsfunktionen des Druckers und Firmwareentscheidungen bleiben unverändert. Die App ist kein Not-Aus.
+
 ## Fehlerbehebung
 
 - **MQTT nicht verbunden:** IP, LAN Access Code, Seriennummer (exakt wie am Gerät), Netzwerk und Developer Mode prüfen. Gast-WLAN/Client-Isolation darf den Zugriff nicht blockieren.
@@ -64,18 +73,19 @@ Weitere Protokollreferenz: [AMS-Feldkatalog](https://github.com/ClusterM/open-ba
 - **Kamera ohne Bild:** Beim P1P muss eine Kamera installiert sein; ggf. OrcaSlicer-/Studio-Livebild schließen. Die MQTT-Statusanzeige bleibt separat aktiv.
 - **Fehlende einzelne Werte:** Nicht alle Firmwarestände liefern alle Felder; die App zeigt unbekannte Werte als Strich.
 
-## Testplan (AMS-Änderungen noch nicht ausgeführt)
+## Testplan (Steuerungsänderungen noch nicht ausgeführt)
 
 - Android-Studio-Sync und lokaler Build.
 - Unit-Tests: `gradlew.bat testDebugUnitTest` bzw. `./gradlew testDebugUnitTest` (Parser, Kamera-Framegrenzen, Konfiguration).
 - Auf Xiaomi mit echtem P1P: Zugangsdaten speichern, Status im Leerlauf sowie während Druck prüfen, Vollbild öffnen, WLAN unterbrechen und wieder verbinden, App schließen/öffnen, falschen Code und fehlende Kamera testen.
 - Temperaturen, Restzeit und Fortschritt mit OrcaSlicer vergleichen.
+- Zunächst Licht im Leerlauf ein/aus testen. Anschließend bei einem kleinen beaufsichtigten Testdruck Pause, Fortsetzen und zum Schluss Abbruch testen; Status, Bestätigungsdialog und Verbindungsabbruch prüfen.
 - AMS: Farben und Materialien mit OrcaSlicer vergleichen, Spule entnehmen und einlegen, aktiven Slot während eines Drucks wechseln, Temperatur / Feuchte und Trocknungsanzeige vergleichen. Die Tests decken vollständige und partielle MQTT-Meldungen ab.
 
 ## Roadmap
 
 - AMS 2 Pro: Firmwareabhängige Statusfelder am echten P1P prüfen; zusätzliche Trocknungssteuerung und weitere AMS-Modelle später.
-- Optionale Drucksteuerung (Pause, Fortsetzen, Licht), sofern von Firmware und Developer Mode unterstützt.
+- Erweiterte Drucksteuerung nur nach erfolgreichen Tests der Grundbefehle.
 - Weitere Druckermodelle, Benachrichtigungen und ggf. mehrere Geräte.
 
 Unabhängiges Community-Projekt, nicht mit Bambu Lab verbunden. Lizenz: MIT.

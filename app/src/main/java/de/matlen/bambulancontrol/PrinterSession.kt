@@ -3,6 +3,7 @@ package de.matlen.bambulancontrol
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
 import org.eclipse.paho.client.mqttv3.MqttCallback
 import org.eclipse.paho.client.mqttv3.MqttClient
@@ -26,12 +28,14 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 
 enum class Link { OFF, CONNECTING, ONLINE, ERROR }
 data class Telemetry(val link: Link = Link.OFF, val status: PrinterStatus = PrinterStatus(),
-                     val receivedAt: Long? = null, val message: String = "")
+                     val receivedAt: Long? = null, val message: String = "", val connectionId: String? = null)
 data class CameraState(val link: Link = Link.OFF, val frame: Bitmap? = null, val message: String = "")
 
 class PrinterSession(private val context: Context, private val config: PrinterConfig) {
@@ -39,6 +43,69 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
     val telemetry = _telemetry.asStateFlow()
     private val _camera = MutableStateFlow(CameraState())
     val camera = _camera.asStateFlow()
+    private val connected = AtomicReference<MqttClient?>(null)
+    private val sendLock = Mutex()
+    private val sequence = AtomicLong(System.currentTimeMillis() % 1_000_000_000L + 1_000L)
+    private val _command = MutableStateFlow(CommandFeedback())
+    val command = _command.asStateFlow()
+
+    /** Use the current subscribed MQTT session only. No retained messages or queued commands. */
+    suspend fun send(action: PrinterAction, expected: Telemetry) = withContext(Dispatchers.IO) {
+        if (!sendLock.tryLock()) return@withContext
+        try {
+            if (_command.value.pending) return@withContext
+            val mqtt = connected.get()
+            val latest = _telemetry.value
+            val fresh = latest.receivedAt?.let { (System.currentTimeMillis() - it) in 0L..90_000L } == true
+            val sameConnection = mqtt != null && mqtt.isConnected && latest.link == Link.ONLINE &&
+                latest.connectionId == mqtt.clientId && expected.connectionId == latest.connectionId
+            val sameJob = action.group != "print" || latest.status.samePrintAs(expected.status)
+            if (mqtt == null || !sameConnection || !sameJob || !action.allowed(latest.status) ||
+                (action.group == "print" && !fresh)) {
+                _command.value = CommandFeedback(CommandPhase.REJECTED, action,
+                    message = "Nicht gesendet: Verbindung oder Druckerzustand hat sich geändert.")
+                return@withContext
+            }
+            val id = sequence.incrementAndGet().toString()
+            val request = CommandFeedback(CommandPhase.SENDING, action, id, mqtt.clientId,
+                SystemClock.elapsedRealtime(), "Befehl wird gesendet…")
+            _command.value = request
+            try {
+                // Check again immediately before sending. A closed connection is never replaced
+                // with a new one for this command and the app never automatically retries it.
+                val beforeSend = _telemetry.value
+                val changed = beforeSend.connectionId != latest.connectionId || beforeSend.link != Link.ONLINE ||
+                    !action.allowed(beforeSend.status) || (action.group == "print" && !beforeSend.status.samePrintAs(expected.status))
+                if (connected.get() !== mqtt || !mqtt.isConnected || changed) {
+                    _command.update { if (it.sequence == id && it.pending)
+                        it.copy(phase = CommandPhase.REJECTED, message = "Nicht gesendet: Verbindung oder Status hat sich geändert.") else it }
+                    return@withContext
+                }
+                val bytes = action.payload(id).toString().toByteArray(Charsets.UTF_8)
+                mqtt.publish("device/${config.serial}/request", bytes, 0, false)
+                _command.update { if (it.sequence == id && it.phase == CommandPhase.SENDING)
+                    it.copy(phase = CommandPhase.WAITING, message = "Gesendet – warte auf Druckerstatus…") else it }
+            } catch (e: CancellationException) {
+                _command.update { if (it.sequence == id) it.timeout() else it }
+                throw e
+            } catch (_: Exception) {
+                _command.update { if (it.sequence == id && it.pending)
+                    it.copy(phase = CommandPhase.UNCONFIRMED, message = "Versand fehlgeschlagen oder unbestätigt. Drucker prüfen.") else it }
+            }
+        } finally {
+            sendLock.unlock()
+        }
+    }
+
+    private fun abandonCommands(client: MqttClient) {
+        connected.compareAndSet(client, null)
+        _command.update {
+            if (it.pending && it.connectionId == client.clientId)
+                it.copy(phase = CommandPhase.UNCONFIRMED, message = "Verbindung getrennt. Druckerzustand prüfen.")
+            else it
+        }
+    }
+
 
     private fun failure(e: Exception): String {
         val causes = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
@@ -68,17 +135,26 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                     mqtt.setTimeToWait(12_000)
                     mqtt.setCallback(object : MqttCallback {
                         override fun connectionLost(cause: Throwable?) {
-                            if (active.get()) _telemetry.update { it.copy(link = Link.ERROR, message = "MQTT-Verbindung verloren") }
+                            if (active.get()) {
+                                abandonCommands(mqtt)
+                                _telemetry.update { it.copy(link = Link.ERROR, message = "MQTT-Verbindung verloren") }
+                            }
                         }
                         override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
                         override fun messageArrived(topicName: String, message: MqttMessage) {
-                            if (!active.get() || topicName != topic || message.payload.size > 1_048_576) return
-                            val report = runCatching { JSONObject(String(message.payload, Charsets.UTF_8)).optJSONObject("print") }
+                            if (!active.get() || topicName != topic || message.isRetained || message.payload.size > 1_048_576) return
+                            val root = runCatching { JSONObject(String(message.payload, Charsets.UTF_8)) }
                                 .getOrNull() ?: return
-                            if (report.has("command") && report.optString("command") != "push_status") return
-                            _telemetry.update { previous ->
-                                if (active.get()) Telemetry(Link.ONLINE, previous.status.merge(report), System.currentTimeMillis())
-                                else previous
+                            val report = root.optJSONObject("print")
+                            if (report != null && (!report.has("command") || report.optString("command") == "push_status")) {
+                                _telemetry.update { previous ->
+                                    if (active.get()) Telemetry(Link.ONLINE, previous.status.merge(report),
+                                        System.currentTimeMillis(), connectionId = mqtt.clientId)
+                                    else previous
+                                }
+                            }
+                            if (active.get()) _command.update { feedback ->
+                                if (feedback.connectionId == mqtt.clientId) feedback.observe(root) else feedback
                             }
                         }
                     })
@@ -97,7 +173,8 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                     }
                     mqtt.connect(options)
                     mqtt.subscribe(topic, 0)
-                    _telemetry.update { it.copy(link = Link.ONLINE) }
+                    connected.set(mqtt)
+                    _telemetry.update { it.copy(link = Link.ONLINE, connectionId = mqtt.clientId) }
                     var fullRequestedOnConnection = false
                     var sequence = 0
                     fun requestFull() {
@@ -117,6 +194,11 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                         } else if (_telemetry.value.receivedAt == null && sinceRequest >= 300_000L) {
                             requestFull()
                         }
+                        _command.update { feedback ->
+                            if (feedback.pending && feedback.connectionId == mqtt.clientId &&
+                                SystemClock.elapsedRealtime() - feedback.startedAt >= 25_000L) feedback.timeout()
+                            else feedback
+                        }
                         delay(1_000)
                     }
                     _telemetry.update { it.copy(link = Link.ERROR, message = "MQTT-Verbindung verloren") }
@@ -127,6 +209,7 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                 } finally {
                     active.set(false)
                     client?.let {
+                        abandonCommands(it)
                         runCatching { if (it.isConnected) it.disconnectForcibly(0, 1000, false) }
                         runCatching { it.close(true) }
                     }
