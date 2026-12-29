@@ -2,6 +2,7 @@ package de.matlen.bambulancontrol
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings as AndroidSettings
@@ -261,6 +262,7 @@ private fun Settings(config: PrinterConfig?, storageError: String, monitoring: B
                      testNotification: (PrintEventKind) -> Unit, testBackground: () -> Unit, openAppDetails: () -> Unit,
                      onCancel: (() -> Unit)?,
                      onSave: (PrinterConfig) -> Unit, onClear: () -> Unit) {
+    val isDebugBuild = (LocalContext.current.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     var ip by remember(config) { mutableStateOf(config?.ip.orEmpty()) }
     var serial by remember(config) { mutableStateOf(config?.serial.orEmpty()) }
     var code by remember(config) { mutableStateOf(config?.code.orEmpty()) }
@@ -301,9 +303,11 @@ private fun Settings(config: PrinterConfig?, storageError: String, monitoring: B
             Text("Die lokale MQTT-Verbindung bleibt bei geschlossenem Bildschirm aktiv. Kamera nur im Vordergrund.",
                 color = Muted, fontSize = 12.sp)
             if (monitorMessage.isNotBlank()) Text(monitorMessage, color = Warn, fontSize = 12.sp)
-            TextButton(onClick = { testNotification(PrintEventKind.FINISHED) }) { Text("Druckende testen") }
-            TextButton(onClick = { testNotification(PrintEventKind.ERROR) }) { Text("Fehlermeldung testen") }
-            TextButton(onClick = testBackground, enabled = monitoring) { Text("Hintergrundtest (15 Sekunden)") }
+            if (isDebugBuild) {
+                TextButton(onClick = { testNotification(PrintEventKind.FINISHED) }) { Text("Druckende testen") }
+                TextButton(onClick = { testNotification(PrintEventKind.ERROR) }) { Text("Fehlermeldung testen") }
+                TextButton(onClick = testBackground, enabled = monitoring) { Text("Hintergrundtest (15 Sekunden)") }
+            }
             TextButton(onClick = openNotificationSettings) { Text("Android-Benachrichtigungen") }
             Text("Wenn die Überwachungsmeldung beim Schließen verschwindet, prüfe die Akku-Einstellungen (z. B. Keine Einschränkungen bei HyperOS).",
                 color = Muted, fontSize = 12.sp)
