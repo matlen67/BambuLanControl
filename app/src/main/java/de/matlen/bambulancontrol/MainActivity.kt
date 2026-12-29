@@ -20,6 +20,10 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +47,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -91,6 +96,8 @@ private fun LanApp() {
     }
     val telemetry = key(session) { session?.telemetry?.collectAsState()?.value ?: Telemetry() }
     val camera = key(session) { session?.camera?.collectAsState()?.value ?: CameraState() }
+    val command = key(session) { session?.command?.collectAsState()?.value ?: CommandFeedback() }
+    val scope = rememberCoroutineScope()
     BackHandler(settings && config != null) { settings = false }
 
     Scaffold(
@@ -126,7 +133,9 @@ private fun LanApp() {
                     }.onFailure { error = "Einstellungen konnten nicht gelöscht werden." }
                 })
             else Dashboard(config!!, telemetry, camera, cameraEnabled, { cameraEnabled = it },
-                { fullscreen = true })
+                { fullscreen = true }, command, { action, expected ->
+                    session?.let { current -> scope.launch { current.send(action, expected) } }
+                })
         }
     }
     if (fullscreen && !settings && cameraEnabled) Dialog(onDismissRequest = { fullscreen = false },
@@ -189,7 +198,8 @@ private fun Settings(config: PrinterConfig?, storageError: String, onCancel: (()
 
 @Composable
 private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: CameraState,
-                      cameraEnabled: Boolean, toggleCamera: (Boolean) -> Unit, full: () -> Unit) {
+                      cameraEnabled: Boolean, toggleCamera: (Boolean) -> Unit, full: () -> Unit,
+                      command: CommandFeedback, send: (PrinterAction, Telemetry) -> Unit) {
     val live = telemetry.link == Link.ONLINE && telemetry.receivedAt != null
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
@@ -236,6 +246,7 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
                 }
             }
         }
+        ControlPanel(telemetry, age, command, send)
         PanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -273,6 +284,95 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
             Text("Druckerfehler", color = ErrorColor)
             Text("Code: 0x" + s.error.toString(16).uppercase(), color = Muted)
         }
+    }
+}
+
+@Composable
+private fun ControlPanel(telemetry: Telemetry, age: Long?, command: CommandFeedback,
+                         send: (PrinterAction, Telemetry) -> Unit) {
+    val online = telemetry.link == Link.ONLINE && telemetry.connectionId != null
+    val current = telemetry.status
+    val available = online && !command.pending
+    val printAvailable = available && age != null && age <= 90L
+    var stopSnapshot by remember(telemetry.connectionId) { mutableStateOf<Telemetry?>(null) }
+    LaunchedEffect(stopSnapshot) {
+        if (stopSnapshot != null) { delay(30_000); stopSnapshot = null }
+    }
+
+    PanelCard {
+        Text("Steuerung", fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Lightbulb, contentDescription = null,
+                tint = if (current.lightOn == true && online) Warn else Muted, modifier = Modifier.size(24.dp))
+            Column(Modifier.padding(start = 9.dp).weight(1f)) {
+                Text("Beleuchtung", style = MaterialTheme.typography.bodyMedium)
+                Text(if (!online) "—" else when (current.lightOn) {
+                    true -> "An"; false -> "Aus"; null -> "Status unbekannt"
+                }, color = Muted, fontSize = 12.sp)
+            }
+            FilledTonalButton(onClick = { send(PrinterAction.LIGHT_ON, telemetry) },
+                enabled = available && PrinterAction.LIGHT_ON.allowed(current),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Mint, contentColor = Bg),
+                contentPadding = PaddingValues(horizontal = 13.dp)) { Text("Ein") }
+            Spacer(Modifier.width(6.dp))
+            OutlinedButton(onClick = { send(PrinterAction.LIGHT_OFF, telemetry) },
+                enabled = available && PrinterAction.LIGHT_OFF.allowed(current),
+                contentPadding = PaddingValues(horizontal = 13.dp)) { Text("Aus") }
+        }
+        HorizontalDivider(color = Muted.copy(alpha = 0.18f))
+        val resume = current.state == "PAUSE"
+        val primary = if (resume) PrinterAction.RESUME else PrinterAction.PAUSE
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { send(primary, telemetry) },
+                enabled = printAvailable && primary.allowed(current), modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
+                Icon(if (resume) Icons.Default.PlayArrow else Icons.Default.Pause, null, Modifier.size(19.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(if (resume) "Fortsetzen" else "Pausieren", fontSize = 13.sp)
+            }
+            OutlinedButton(onClick = { stopSnapshot = telemetry },
+                enabled = printAvailable && PrinterAction.STOP.allowed(current), modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorColor),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
+                Icon(Icons.Default.Stop, null, Modifier.size(19.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Abbrechen", fontSize = 13.sp)
+            }
+        }
+        if (online && (age == null || age > 90L))
+            Text("Drucksteuerung wartet auf aktuelle Statusdaten.", color = Muted, fontSize = 12.sp)
+        if (command.message.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (command.pending) {
+                    CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(7.dp))
+                }
+                Text(command.message, color = when (command.phase) {
+                    CommandPhase.CONFIRMED -> Mint
+                    CommandPhase.REJECTED -> ErrorColor
+                    CommandPhase.UNCONFIRMED -> Warn
+                    else -> Muted
+                }, fontSize = 12.sp)
+            }
+        }
+    }
+
+    stopSnapshot?.let { captured ->
+        AlertDialog(onDismissRequest = { stopSnapshot = null },
+            title = { Text("Druck wirklich abbrechen?") },
+            text = { Text((captured.status.file?.let { "$it\n\n" } ?: "") +
+                "Der aktuelle Druck wird beendet und kann anschließend nicht normal fortgesetzt werden.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    stopSnapshot = null
+                    // The session rechecks the captured job and connection before publishing.
+                    send(PrinterAction.STOP, captured)
+                }, enabled = printAvailable && current.samePrintAs(captured.status) &&
+                    PrinterAction.STOP.allowed(current)) {
+                    Text("Druck abbrechen", color = ErrorColor)
+                }
+            },
+            dismissButton = { TextButton(onClick = { stopSnapshot = null }) { Text("Zurück") } })
     }
 }
 
