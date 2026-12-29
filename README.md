@@ -15,6 +15,10 @@ Das Dark-Mode-Dashboard orientiert sich an [SmartPlugControl2](https://github.co
 - Verschlüsselte Speicherung der IP-Adresse, Seriennummer und des LAN Access Codes mit Android Keystore (AES-GCM), kein Backup.
 - Kamera nur bei sichtbarer App. MQTT bleibt mit aktivierter Hintergrundüberwachung verbunden; sonst wird es beim Verlassen beendet (Socket-Zeitlimits können die Beendigung verzögern).
 
+<img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/f5deb882-f82b-42b5-8590-aa0af8f99978" />  <img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/8815e401-d835-494c-844a-9b2b89a474d1" />
+
+
+
 ## Installation und lokaler Test
 
 1. Repository klonen: `git clone https://github.com/matlen67/BambuLanControl.git` (Hauptbranch `main`). Der Quellcode kann lokal in Android Studio gebaut werden.
