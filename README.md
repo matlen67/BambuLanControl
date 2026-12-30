@@ -1,6 +1,6 @@
 # BambuLanControl
 
-Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto oder Cloud. **Version 1.0.2** vereinfacht das Dashboard: Benachrichtigungen werden ausschließlich in den App-Einstellungen verwaltet. Die Benachrichtigungstest-Schaltflächen bleiben wie seit Version 1.0.1 nur in Debug-Builds sichtbar. MQTT, Livebild, AMS-2-Pro-Rollenanzeige, lokale Druckersteuerung und die Benachrichtigung zum echten Druckende wurden am Bambu Lab P1P mit einem Xiaomi-Smartphone praktisch bestätigt.
+Native Android-App für die lokale Überwachung eines BambuLab P1P im LAN-Only-Modus, keine Bambu-Cloud oder sonstige Anmeldung nötig.
 
 
 ## Funktionen
@@ -60,14 +60,7 @@ Weitere Protokollreferenz: [AMS-Feldkatalog](https://github.com/ClusterM/open-ba
 - Eine MQTT-Übertragung oder ein `result: success` bedeutet noch keine tatsächliche Zustandsänderung. Die App wartet auf eine explizite neue Statusmeldung (`gcode_state` bzw. `lights_report`) und zeigt nach 25 Sekunden ohne Bestätigung einen Hinweis. Beim Verbindungsverlust wird ein ausstehender Befehl als unbestätigt gekennzeichnet.
 - Sicherheitsfunktionen des Druckers und Firmwareentscheidungen bleiben unverändert. Die App ist kein Not-Aus.
 
-## Benachrichtigungen
 
-1. Unter Einstellungen den Schalter **Benachrichtigungen** aktivieren und Android die Berechtigung erteilen.
-2. Die dauerhafte, geräuschlose Statusbenachrichtigung zeigt an, dass die lokale Überwachung aktiv ist. Über **Beenden** oder den Schalter lässt sie sich jederzeit stoppen.
-3. Druckende wird beim Übergang eines zuvor beobachteten aktiven Drucks zu `FINISH` gemeldet. Ein alter FINISH-Status beim Start erzeugt keinen Alarm. `FAILED` kann auf P1 auch Abbruch bedeuten, daher wird dies entsprechend bezeichnet. Neue `print_error`-Codes und HMS-Meldungen der Stufen 1/2 erzeugen Fehlerbenachrichtigungen. Wiederholte identische Statusmeldungen werden nicht erneut gemeldet.
-4. Android bietet getrennte Benachrichtigungskanäle für Druckende, Fehler und Überwachungsstatus. Nur im Debug-Build (Android Studio) lassen sich in den App-Einstellungen Druckende und Fehler unabhängig vom Drucker testen. Der Hintergrundtest erzeugt nach 15 Sekunden im laufenden Dienst eine klar gekennzeichnete Testmeldung (kein MQTT-Ereignis); währenddessen kann das App-Fenster geschlossen werden. In der Release-APK werden diese drei Testschaltflächen nicht angezeigt. Den Überwachungsstatus in der Benachrichtigungsleiste kontrollieren.
-
-Die Activity und der Foreground Service vom Typ `connectedDevice` teilen sich einen prozesslokalen MQTT-Client. Der Dienst arbeitet nur nach Opt-in; kein Cloud-Dienst, kein zusätzlicher Kamera-Stream und keine automatische Wiederholung von Druckbefehlen. Er startet nicht nach einem Geräte-Neustart automatisch. Android kann den aktiven Dienst nach einem systembedingten Prozessverlust wiederherstellen (START_STICKY); dabei wird die zuvor gespeicherte Freigabe und Druckerkonfiguration erneut geprüft. Bewusstes Beenden des Dienstes und Androids erzwungener App-Stopp bleiben wirksam. Bei Prozessverlust oder WLAN-Ausfall können zwischenzeitliche Ereignisse fehlen. Insbesondere Xiaomi/HyperOS kann eine Ausnahme von Akku-Einschränkungen benötigen; die App-Einstellungen bieten einen direkten Zugang zu den Android-App-Informationen. Das System entscheidet, ob und wann der Dienst wiederhergestellt wird. **Hinweis zu HyperOS 4:** Beim einzelnen Wegwischen der App blieb die Überwachungsbenachrichtigung im praktischen Test erhalten. Beim Schließen aller Apps über das X wurde auch der Dienst beendet. In diesem Fall die App erneut öffnen und den Überwachungsstatus prüfen. Android 13+ verlangt die Benachrichtigungsberechtigung. Der Dienst erfüllt die Berechtigungen für connectedDevice unter Android 14+.
 
 
 
