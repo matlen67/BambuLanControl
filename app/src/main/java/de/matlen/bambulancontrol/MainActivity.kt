@@ -399,11 +399,9 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
                 }
                 Text(s.progress?.let { "$it %" } ?: "—", color = Mint, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             }
-            if (s.progress != null) LinearProgressIndicator(progress = { s.progress / 100f },
+            LinearProgressIndicator(progress = { (s.progress ?: 0) / 100f },
                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(8.dp)),
-                color = Mint, trackColor = Bg)
-            else LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth().height(7.dp),
-                color = Mint, trackColor = Bg)
+                color = Mint, trackColor = Bg, drawStopIndicator = {})
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Metric("Restzeit", duration(s.remainingMinutes), Modifier.weight(1f))
