@@ -40,7 +40,8 @@ import javax.net.ssl.SSLSocket
 enum class Link { OFF, CONNECTING, ONLINE, ERROR }
 data class Telemetry(val link: Link = Link.OFF, val status: PrinterStatus = PrinterStatus(),
                      val receivedAt: Long? = null, val message: String = "", val connectionId: String? = null)
-data class CameraState(val link: Link = Link.OFF, val frame: Bitmap? = null, val message: String = "")
+data class CameraState(val link: Link = Link.OFF, val frame: Bitmap? = null, val message: String = "",
+                       val frameReceivedAt: Long? = null)
 
 class PrinterSession(private val context: Context, private val config: PrinterConfig) {
     private val _telemetry = MutableStateFlow(Telemetry())
@@ -264,7 +265,7 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                                     throw java.io.IOException("Unsupported frame dimensions")
                                 val frame = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
                                     ?: throw java.io.IOException("JPEG decoding failed")
-                                _camera.value = CameraState(Link.ONLINE, frame)
+                                _camera.value = CameraState(Link.ONLINE, frame, frameReceivedAt = SystemClock.elapsedRealtime())
                                 backoff = 2_000
                             }
                         }

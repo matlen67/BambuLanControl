@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
@@ -40,6 +42,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -330,7 +334,16 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
                       send: (PrinterAction, Telemetry) -> Unit) {
     val live = telemetry.link == Link.ONLINE && telemetry.receivedAt != null
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    var elapsedNow by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            elapsedNow = SystemClock.elapsedRealtime()
+            delay(1_000)
+        }
+    }
+    val cameraLive = cameraEnabled && camera.link == Link.ONLINE && camera.frame != null &&
+        camera.frameReceivedAt?.let { (elapsedNow - it).coerceAtLeast(0L) < 12_000L } == true
     val age = telemetry.receivedAt?.let { ((now - it) / 1000).coerceAtLeast(0) }
     val s = if (live) telemetry.status else PrinterStatus()
     val statusText = when (telemetry.link) {
@@ -356,7 +369,13 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
         }
         PanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Live-Kamera", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Live-Kamera", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(8.dp))
+                val cameraStatus = if (cameraLive) "Kamera live" else if (!cameraEnabled) "Kamera ausgeschaltet" else "Kein aktuelles Kamerabild"
+                Box(Modifier.size(10.dp)
+                    .background(if (cameraLive) Mint else Color(0xFFEF5350), CircleShape)
+                    .semantics { contentDescription = cameraStatus })
+                Spacer(Modifier.weight(1f))
                 if (camera.frame != null) IconButton(onClick = full) { Icon(Icons.Default.Fullscreen, "Vollbild") }
                 Switch(checked = cameraEnabled, onCheckedChange = toggleCamera)
             }
@@ -365,10 +384,6 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
                 val frame = camera.frame
                 if (cameraEnabled && frame != null) {
                     Image(frame.asImageBitmap(), "Kamerabild des Druckers", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    Surface(color = Bg.copy(alpha = .85f), shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
-                        Text("● LIVE", color = Mint, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
-                    }
                 } else {
                     Text(if (!cameraEnabled) "Kamera ausgeschaltet" else camera.message.ifBlank { "Warte auf Kamerabild…" },
                         color = Muted, modifier = Modifier.padding(14.dp))
