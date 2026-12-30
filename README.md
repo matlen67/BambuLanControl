@@ -1,13 +1,13 @@
 # BambuLanControl
 
-Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto oder Cloud. **Version 1.0.3** verbessert die MQTT-Wiederverbindung beim Öffnen der App und ergänzt einen manuellen Verbindungsversuch bei Fehlern. Seit Version 1.0.2 werden Benachrichtigungen ausschließlich in den App-Einstellungen verwaltet. Die Benachrichtigungstest-Schaltflächen bleiben wie seit Version 1.0.1 nur in Debug-Builds sichtbar. MQTT, Livebild, AMS-2-Pro-Rollenanzeige, lokale Druckersteuerung und die Benachrichtigung zum echten Druckende wurden am Bambu Lab P1P mit einem Xiaomi-Smartphone praktisch bestätigt.
+Native Android-App für die lokale Überwachung eines Bambu Lab P1P im LAN-Only-Modus, ohne Bambu-Konto oder Cloud. **Version 1.0.2** vereinfacht das Dashboard: Benachrichtigungen werden ausschließlich in den App-Einstellungen verwaltet. Die Benachrichtigungstest-Schaltflächen bleiben wie seit Version 1.0.1 nur in Debug-Builds sichtbar. MQTT, Livebild, AMS-2-Pro-Rollenanzeige, lokale Druckersteuerung und die Benachrichtigung zum echten Druckende wurden am Bambu Lab P1P mit einem Xiaomi-Smartphone praktisch bestätigt.
 
 
 ## Funktionen
 
 - Optionaler Android-Vordergrunddienst: Benachrichtigung zum Druckende und zu neuen Druckfehlern/ernsten HMS-Meldungen. Die lokale MQTT-Verbindung bleibt auch im Hintergrund erhalten.
 - Druckersteuerung: Licht ein/aus, Pause, Fortsetzen und Druckabbruch mit Bestätigungsdialog. Keine weiteren Steuerbefehle.
-- Direkte MQTT-Verbindung über TLS zum Drucker, mit automatischer Wiederverbindung. Bei einer unterbrochenen Verbindung kann das erneute Öffnen der App oder **Jetzt verbinden** die Wartezeit bis zum nächsten Versuch verkürzen. Kamera und MQTT bleiben unabhängig.
+- Direkte MQTT-Verbindung über TLS zum Drucker, mit automatischer Wiederverbindung.
 - Druckzustand, Dateiname, Fortschritt, geschätzte Restzeit, Schichten, Düsen- und Betttemperaturen (Ist/Soll), Lüfter, Geschwindigkeitsmodus und Fehlercode, soweit die Firmware diese Werte meldet.
 - AMS-Übersicht: vier Slots pro Einheit, Filamentfarbe, Material und Bezeichnung, aktive Spule, Luftfeuchtigkeit, Temperatur sowie gemeldete Trocknungsphase und Restzeit des AMS 2 Pro, sofern lokal verfügbar.
 - JPEG-Liveansicht der optionalen P1P-Kamera mit Vollbild und Ein-/Ausschalter, unabhängig von MQTT. Niedrige Bildrate durch Druckerhardware.
