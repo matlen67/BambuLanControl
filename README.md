@@ -15,7 +15,9 @@ Native Android-App für die lokale Überwachung eines BambuLab P1P im LAN-Only-M
 - Kamera nur bei sichtbarer App. MQTT bleibt mit aktivierter Hintergrundüberwachung verbunden; sonst wird es beim Verlassen beendet (Socket-Zeitlimits können die Beendigung verzögern).
 
 
-<img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/edbf0af4-3c41-45c4-9104-9fe2316a86f9" />   <img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/25e36549-312d-41b3-ad75-89a40c758215" />
+<img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/d58ed5bf-7801-42cc-b423-5136e7669ee3" />   <img width="415" height="903" alt="image" src="https://github.com/user-attachments/assets/80ab4128-6cb1-451e-a879-449aa4351eb1" />
+
+
 
 
 
