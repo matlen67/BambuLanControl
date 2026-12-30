@@ -92,7 +92,10 @@ private fun LanApp() {
     var cameraEnabled by remember { mutableStateOf(true) }
     var fullscreen by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(if (initial.isFailure) "Gespeicherte Einstellungen nicht lesbar. Bitte neu eingeben." else "") }
-    val sharedSession by PrinterRuntime.session.collectAsState()
+    // Always read Compose state, even before PrinterRuntime.configure() has installed
+    // the configured session. A conditional delegated read can leave a cold start
+    // unsubscribed to the first session update until an unrelated UI action recomposes.
+    val sharedSession = PrinterRuntime.session.collectAsState().value
     val session = if (PrinterRuntime.matches(config)) sharedSession else null
     val monitoring by PrinterRuntime.background.collectAsState()
     var monitorStarting by remember { mutableStateOf(false) }
