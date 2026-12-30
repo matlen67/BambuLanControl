@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
@@ -47,9 +50,15 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
     private val connected = AtomicReference<MqttClient?>(null)
     private val sendLock = Mutex()
     private val cameraLock = Mutex()
+    private val retryRequests = Channel<Unit>(Channel.CONFLATED)
     private val sequence = AtomicLong(System.currentTimeMillis() % 1_000_000_000L + 1_000L)
     private val _command = MutableStateFlow(CommandFeedback())
     val command = _command.asStateFlow()
+
+    /** Wake a pending reconnect without creating another client or interrupting a healthy connection. */
+    fun retryMqttIfOffline() {
+        if (_telemetry.value.link == Link.ERROR) retryRequests.trySend(Unit)
+    }
 
     /** Use the current subscribed MQTT session only. No retained messages or queued commands. */
     suspend fun send(action: PrinterAction, expected: Telemetry) = withContext(Dispatchers.IO) {
@@ -137,8 +146,9 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                     mqtt.setTimeToWait(12_000)
                     mqtt.setCallback(object : MqttCallback {
                         override fun connectionLost(cause: Throwable?) {
-                            if (active.get()) {
+                            if (active.compareAndSet(true, false)) {
                                 abandonCommands(mqtt)
+                                Log.w("BambuLanControl", "MQTT connection lost; reconnect scheduled")
                                 _telemetry.update { it.copy(link = Link.ERROR, message = "MQTT-Verbindung verloren") }
                             }
                         }
@@ -188,7 +198,7 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                         fullRequestedOnConnection = true
                     }
                     backoff = 2_000L
-                    while (currentCoroutineContext().isActive && mqtt.isConnected) {
+                    while (currentCoroutineContext().isActive && active.get() && mqtt.isConnected) {
                         val sinceRequest = android.os.SystemClock.elapsedRealtime() - lastFullRequest
                         // Request the initial snapshot once per connection, but throttle rapid reconnects.
                         if (!fullRequestedOnConnection && (lastFullRequest == 0L || sinceRequest >= 30_000L)) {
@@ -207,6 +217,8 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    val reason = if (e is MqttException) "MQTT reason ${e.reasonCode}" else e.javaClass.simpleName
+                    Log.w("BambuLanControl", "MQTT connection attempt failed: $reason; retry scheduled")
                     _telemetry.value = Telemetry(Link.ERROR, message = failure(e))
                 } finally {
                     active.set(false)
@@ -216,10 +228,13 @@ class PrinterSession(private val context: Context, private val config: PrinterCo
                         runCatching { it.close(true) }
                     }
                 }
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(30_000)
+                // An Activity returning to the foreground or the explicit retry button can
+                // shorten the backoff. Cleanup above always completes before a new client starts.
+                val requested = withTimeoutOrNull(backoff) { retryRequests.receive() } != null
+                backoff = if (requested) 2_000L else (backoff * 2).coerceAtMost(30_000)
             }
         } finally {
+            while (retryRequests.tryReceive().isSuccess) { /* discard old requests */ }
             _telemetry.value = Telemetry()
         }
     }

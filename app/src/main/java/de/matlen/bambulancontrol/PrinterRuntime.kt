@@ -41,6 +41,7 @@ object PrinterRuntime {
     fun visibleStarted() {
         visibleClients++
         reconcile()
+        _session.value?.retryMqttIfOffline()
     }
 
     fun visibleStopped() {

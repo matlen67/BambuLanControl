@@ -232,7 +232,7 @@ private fun LanApp() {
                     }.onFailure { error = "Einstellungen konnten nicht gelöscht werden." }
                 })
             else Dashboard(config!!, telemetry, camera, cameraEnabled, { cameraEnabled = it },
-                { fullscreen = true }, command, { action, expected ->
+                { fullscreen = true }, command, { session?.retryMqttIfOffline() }, { action, expected ->
                     session?.let { current -> scope.launch { current.send(action, expected) } }
                 })
         }
@@ -323,7 +323,8 @@ private fun Settings(config: PrinterConfig?, storageError: String, monitoring: B
 @Composable
 private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: CameraState,
                       cameraEnabled: Boolean, toggleCamera: (Boolean) -> Unit, full: () -> Unit,
-                      command: CommandFeedback, send: (PrinterAction, Telemetry) -> Unit) {
+                      command: CommandFeedback, retryMqtt: () -> Unit,
+                      send: (PrinterAction, Telemetry) -> Unit) {
     val live = telemetry.link == Link.ONLINE && telemetry.receivedAt != null
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
@@ -332,7 +333,7 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
     val statusText = when (telemetry.link) {
         Link.ONLINE -> if (live) "MQTT verbunden" else "Warte auf Statusdaten"
         Link.CONNECTING -> "Verbindung wird aufgebaut"
-        Link.ERROR -> "Nicht verbunden"
+        Link.ERROR -> "Nicht verbunden · neuer Versuch folgt"
         Link.OFF -> "Getrennt"
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
@@ -348,6 +349,7 @@ private fun Dashboard(config: PrinterConfig, telemetry: Telemetry, camera: Camer
             }
             if (age != null && live) Text("Letzter Status: vor ${age} s", color = if (age > 90) Warn else Muted, fontSize = 12.sp)
             if (telemetry.message.isNotBlank()) Text(telemetry.message, color = Warn, fontSize = 12.sp)
+            if (telemetry.link == Link.ERROR) TextButton(onClick = retryMqtt) { Text("Jetzt verbinden") }
         }
         PanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
